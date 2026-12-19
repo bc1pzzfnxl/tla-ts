@@ -91,19 +91,25 @@ export interface ProgramSystem {
   projects: Map<string, ParsedProject>;
 }
 
+const normalizePath = (path: string) => path.replaceAll("\\", "/");
+
 export const getHostSystem = (): ProgramSystem => {
   const system = ts.sys;
   return {
     isHost: true,
     useCaseSensitiveFileNames: system.useCaseSensitiveFileNames,
-    fileExists: system.fileExists,
-    directoryExists: system.directoryExists,
-    getDirectories: system.getDirectories,
-    readDirectory: system.readDirectory,
-    readFile: (path) => system.readFile(path),
-    realpath: (path) => system.realpath?.(path) ?? path,
-    resolvePath: system.resolvePath,
-    getCurrentDirectory: system.getCurrentDirectory,
+    fileExists: (path) => system.fileExists(normalizePath(path)),
+    directoryExists: (path) => system.directoryExists(normalizePath(path)),
+    getDirectories: (path) => system.getDirectories(normalizePath(path)),
+    readDirectory: (path, extensions, excludes, includes, depth) =>
+      system
+        .readDirectory(normalizePath(path), extensions, excludes, includes, depth)
+        .map(normalizePath),
+    readFile: (path) => system.readFile(normalizePath(path)),
+    realpath: (path) =>
+      normalizePath(system.realpath?.(normalizePath(path)) ?? normalizePath(path)),
+    resolvePath: (path) => normalizePath(system.resolvePath(normalizePath(path))),
+    getCurrentDirectory: () => normalizePath(system.getCurrentDirectory()),
     getEnvironmentVariable: (name) => process.env[name],
     getProcess: getLiveHostProcess,
     getNavigator: getLiveHostNavigator,

@@ -75,18 +75,33 @@ const NODE_MODULES = new Set([
 const IMPORT_CONDITIONS = new Set(["node", "import", "module-sync", "default"]);
 const REQUIRE_CONDITIONS = new Set(["node", "require", "module-sync", "default"]);
 
+const isRootPath = (path: string) => path === "/" || /^[A-Za-z]:\/$/.test(path);
+
 const getDirectory = (system: ProgramSystem, path: string) => {
   const absolute = system.resolvePath(path).replaceAll("\\", "/");
-  return absolute.slice(0, Math.max(absolute.lastIndexOf("/"), 1));
+  if (/^[A-Za-z]:\/?$/.test(absolute)) return `${absolute.slice(0, 2)}/`;
+  if (/^\/+$/.test(absolute)) return "/";
+  const trimmed = absolute.endsWith("/") ? absolute.slice(0, -1) : absolute;
+  const slash = trimmed.lastIndexOf("/");
+  if (slash < 0) return absolute;
+  const parent = trimmed.slice(0, slash);
+  return parent === "" ? "/" : /^[A-Za-z]:$/.test(parent) ? `${parent}/` : parent;
 };
 
 export const joinPath = (directory: string, relative: string) => {
+  const normalizedDirectory = directory.replaceAll("\\", "/");
+  const normalizedRelative = relative.replaceAll("\\", "/");
+  const hasDrive = /^[A-Za-z]:\//.test(normalizedDirectory);
+  const prefix = hasDrive ? normalizedDirectory.slice(0, 3) : "/";
+  const base = hasDrive ? normalizedDirectory.slice(3) : normalizedDirectory.replace(/^\/+/, "");
   const segments: string[] = [];
-  for (const segment of `${relative.startsWith("/") ? "" : directory}/${relative}`.split("/")) {
+  for (const segment of `${base === "" ? "" : `${base}/`}${normalizedRelative.replace(/^\/+/, "")}`.split(
+    "/",
+  )) {
     if (segment === "..") segments.pop();
     else if (segment !== "" && segment !== ".") segments.push(segment);
   }
-  return `/${segments.join("/")}`;
+  return `${prefix}${segments.join("/")}`;
 };
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -96,7 +111,7 @@ export const readPackage = (
   system: ProgramSystem,
   directory: string,
 ): Record<string, unknown> | undefined => {
-  const text = system.readFile(`${directory}/package.json`);
+  const text = system.readFile(joinPath(directory, "package.json"));
   const parsed: unknown = text === undefined ? undefined : JSON.parse(text);
   return isObject(parsed) ? parsed : undefined;
 };
@@ -183,8 +198,8 @@ const getPackageName = (specifier: string) => {
 };
 
 const getNodeModuleDirectories = (system: ProgramSystem, directory: string): string[] =>
-  directory === "/"
-    ? ["/node_modules"]
+  isRootPath(directory)
+    ? [`${directory}node_modules`]
     : [
         ...(directory.endsWith("/node_modules") ? [] : [`${directory}/node_modules`]),
         ...getNodeModuleDirectories(system, getDirectory(system, directory)),
@@ -443,16 +458,16 @@ export const resolveModule = (
 
 const getPackageType = (system: ProgramSystem, directory: string): unknown => {
   const found = readPackage(system, directory);
-  return found !== undefined || directory === "/"
+  return found !== undefined || isRootPath(directory)
     ? found?.type
     : getPackageType(system, getDirectory(system, directory));
 };
 
 export const findPackageDirectory = (system: ProgramSystem, path: string): string | undefined => {
   const directory = getDirectory(system, path);
-  return system.fileExists(`${directory}/package.json`)
+  return system.fileExists(joinPath(directory, "package.json"))
     ? directory
-    : directory === "/"
+    : isRootPath(directory)
       ? undefined
       : findPackageDirectory(system, directory);
 };
